@@ -1,0 +1,20 @@
+{
+  "name": "maps-ambulance-backend",
+  "version": "1.0.0",
+  "description": "Real-time Socket.io + Web Push + Haversine backend for Google Maps Clone with Ambulance Proximity Alert",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "ioredis": "^5.4.2",
+    "socket.io": "^4.8.1",
+    "web-push": "^3.6.7"
+  }
+}
