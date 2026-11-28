@@ -1,86 +1,73 @@
-# Google Maps Clone with Live Ambulance Proximity Alert
+# Ambulance Proximity Alert
 
-A full-stack, 100% free-tier web application replicating the Google Maps UI/UX with **MapLibre GL JS**, **MapTiler Cloud**, **OSRM Routing**, **Socket.io**, **Web Push Notifications (Service Worker)**, and a dedicated **Ambulance Driver PWA**.
+Built for a hackathon around a simple annoyance: you hear an ambulance siren in traffic, have no clue how close it is or which direction it's coming from, and by the time you spot it everyone's already boxed in.
 
----
+So we built a Google Maps-style web app paired with a driver PWA. When an on-duty ambulance gets within 1 km, nearby users get an alert banner + sound on the map and a browser push notification even if the tab is in the background.
 
-## Project Structure
+## What's in here
 
-```text
-Buildthon2/
-├── backend/          # Node.js + Express + Socket.io + web-push + Redis/Firestore (fallback in-memory)
-├── frontend/         # React + Vite + TailwindCSS + MapLibre GL JS + Service Worker (/sw.js)
-├── ambulance-app/    # Ambulance Driver PWA (ON DUTY beacon + GPS & Route Simulator)
-└── README.md
-```
+Three small apps talking over Socket.io:
 
----
+- `ambulance-app/` (port `5174`) — driver PWA with an On Duty toggle. Uses real GPS or a built-in Connaught Place route simulator so you can test it without actually driving around.
+- `backend/` (port `4000`) — Express + Socket.io server. Checks Haversine distance on incoming location pings and triggers `web-push` alerts under 1 km (throttled to once every 5 minutes per ambulance so it doesn't spam). Redis and Firebase are wired up, but it falls back to in-memory Maps if you don't configure them.
+- `frontend/` (port `5173`) — React + MapLibre GL JS + MapTiler tiles + OSRM driving directions + a service worker (`/sw.js`) for background push notifications.
 
-## Step 1: Get a Free MapTiler API Key (100k tile loads/month)
+## Running it locally
 
-1. Go to [https://cloud.maptiler.com/](https://cloud.maptiler.com/) and create a free account (no credit card required).
-2. Open **Account -> API Keys** in the MapTiler Cloud dashboard.
-3. Click **New Key** (or copy your default key).
-4. Paste it into `frontend/.env`:
-   ```env
-   VITE_MAPTILER_KEY=YOUR_MAPTILER_KEY
-   VITE_BACKEND_URL=http://localhost:4000
-   ```
-   *(The frontend uses the MapTiler Streets v2 raster tile format: `https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=YOUR_MAPTILER_KEY`.)*
+You just need Node 18+ and a free [MapTiler](https://cloud.maptiler.com/) API key. You don't need Redis, Firebase, or VAPID keys to run it locally — the server generates temporary VAPID keys on boot if none are set.
 
----
-
-## Step 2: Configure & Run the Backend (`backend/`)
+Start the backend:
 
 ```bash
 cd backend
 npm install
-# Optional: copy .env.example to .env and add Redis / Firebase Firestore / VAPID keys
+cp .env.example .env
 npm run dev
 ```
 
-- Runs on `http://localhost:4000`.
-- **Automatic Dev Fallbacks**:
-  - If `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are omitted, ephemeral VAPID keys are generated automatically on boot. For persistent keys, run `npx web-push generate-vapid-keys`.
-  - If `REDIS_URL` is omitted, a TTL-backed in-memory Map enforces the **5-minute per-user per-ambulance alert rate limit**.
-  - If Firebase credentials are omitted, alert logs and push subscriptions fall back to in-memory storage.
-
-### Backend Endpoints & Socket Events
-- `GET /api/health` — Server & storage status
-- `GET /api/ambulances` — Active ON-DUTY ambulances for map markers
-- `GET /api/push/vapid-public-key` — VAPID public key for Service Worker subscription
-- `POST /api/push/subscribe` — Register browser PushSubscription
-- `Socket.io`:
-  - `user:location` -> `{ userId, lat, lng }`
-  - `ambulance:location` -> `{ ambulanceId, name, lat, lng, heading, speed, onDuty }`
-  - `ambulance:off-duty` -> `{ ambulanceId }`
-  - `alert:ambulance-nearby` -> Emitted when Haversine distance `< 1000m` (rate-limited to 1 per 5 min per `(userId, ambulanceId)`).
-
----
-
-## Step 3: Run the Main Maps Frontend (`frontend/`)
+Start the map frontend:
 
 ```bash
 cd frontend
 npm install
+cp .env.example .env
+# open frontend/.env and put your MapTiler key in VITE_MAPTILER_KEY
 npm run dev
 ```
 
-- Opens at `http://localhost:5173`.
-- Click **Enable Push** in the sidebar status strip to grant Notification permission and subscribe via `public/sw.js`.
-- Use **Directions** in the left sidebar to compute driving routes with the **OSRM Public API**.
-
----
-
-## Step 4: Run the Ambulance Driver PWA (`ambulance-app/`)
+Start the driver PWA:
 
 ```bash
 cd ambulance-app
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-- Opens at `http://localhost:5174`.
-- Toggle **GO ON DUTY & BROADCAST** using **Route Simulator** mode.
-- The simulated ambulance drives down Connaught Place (`28.6285 -> 28.6185 -> ...`), entering within 1km of the default frontend user location (`28.6139, 77.2090`).
-- Within seconds, the main map shows the red pulsing ambulance marker, pops up the Red/White **"🚑 Ambulance Nearby (...m). Please give way."** card at the bottom-left, and dispatches a Service Worker Web Push notification.
+## Quick way to test the alert
+
+1. Open `http://localhost:5173` and hit **Enable Push** in the sidebar.
+2. Open `http://localhost:5174` in another window, pick **Route Simulator**, and toggle **GO ON DUTY & BROADCAST**.
+3. The simulated ambulance starts at Connaught Place (`28.6285 -> 28.6185`) and drives toward the default map pin (`28.6139, 77.2090`). Once it crosses 1 km, the red marker starts pulsing, the alert card + sound fire, and the browser notification pops up.
+
+## Env vars
+
+Everything has working defaults except `VITE_MAPTILER_KEY`:
+
+- `frontend/.env`: `VITE_MAPTILER_KEY`, `VITE_BACKEND_URL` (defaults to `http://localhost:4000`)
+- `ambulance-app/.env`: `VITE_BACKEND_URL` (`http://localhost:4000`)
+- `backend/.env`: `PORT` (`4000`), `CORS_ORIGINS`, `ALERT_RADIUS_METERS` (`1000`), plus optional `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`), `REDIS_URL`, and `FIREBASE_PROJECT_ID` / `FIREBASE_SERVICE_ACCOUNT_JSON`.
+
+## Routes & socket events
+
+HTTP (`backend/src/routes/api.js`):
+- `GET /api/health`
+- `GET /api/ambulances`
+- `GET /api/push/vapid-public-key`
+- `POST /api/push/subscribe`
+
+Socket.io (`backend/src/socket/handlers.js`):
+- `user:location` (`{ userId, lat, lng }`)
+- `ambulance:location` (`{ ambulanceId, name, lat, lng, heading, speed, onDuty }`)
+- `ambulance:off-duty` (`{ ambulanceId }`)
+- `alert:ambulance-nearby` (sent when `< ALERT_RADIUS_METERS`, 5 min cooldown)
